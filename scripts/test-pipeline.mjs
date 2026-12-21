@@ -1,0 +1,18 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {Workbench} from '../lib/engine.mjs';
+import {applyPatches} from '../lib/patches.mjs';
+import {hash,writeJson,readJson} from '../lib/files.mjs';
+const dir=path.resolve('.workbench'),app=await new Workbench(dir).init();
+const p=app.state.projects[0],root=p.managedPath;
+if((await readJson(path.join(root,'.game-workbench-owned.json')))?.projectId!==p.id)throw new Error('没有可用的受控验证副本');
+const relative='Assets/Scripts/PowerUpController.cs',file=path.join(root,relative),original=await fs.readFile(file,'utf8');
+const before='freezeCount = Mathf.Max(0, PlayerPrefs.GetInt("Freeze"));';
+if(!original.includes(before))throw new Error('测试前提不匹配');
+await applyPatches(root,[{path:relative,before,after:'freezeCount = PlayerPrefs.GetString("Freeze");',reason:'受控编译错误，用于验证工作台自动修复循环'}],path.join(dir,'controlled-test-history'));
+app.on('log',entry=>{if(!/Shader|abort_threads|LogAssemblyErrors/.test(entry.text))console.log(entry.text.slice(0,1200));});
+app.on('change',()=>{const j=app.state.jobs[0];console.log(`${j.status}: ${j.stage}`);});
+const job=await app.start(p.id,'full');while(app.running.size)await new Promise(r=>setTimeout(r,1000));
+const after=await fs.readFile(file,'utf8');
+const result={passed:job.status==='completed'&&job.steps.some(s=>s.name.startsWith('Codex 分析与修复')&&s.status==='passed')&&hash(after)===hash(original),jobId:job.id,originalRestoredExactly:hash(after)===hash(original),message:job.message,sourceFile:relative,reportDir:job.reportDir};
+await writeJson(path.join(dir,'pipeline-integration-test.json'),result);console.log(JSON.stringify(result,null,2));process.exitCode=result.passed?0:1;

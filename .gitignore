@@ -1,0 +1,13 @@
+node_modules/
+.workbench/
+.workbench-ui/
+dist/
+交付/
+*.log
+*.zip
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

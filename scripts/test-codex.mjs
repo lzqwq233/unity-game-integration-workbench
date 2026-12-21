@@ -1,0 +1,17 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {repairWithCodex} from '../lib/codex.mjs';
+import {applyPatches} from '../lib/patches.mjs';
+import {runProcess} from '../lib/process.mjs';
+const root=path.resolve('.workbench/codex-integration-test');const reportDir=path.join(root,'reports');
+await fs.mkdir(path.join(root,'Assets/Scripts'),{recursive:true});await fs.mkdir(reportDir,{recursive:true});
+await fs.writeFile(path.join(root,'Assets/Scripts/RewardGate.cs'),'public static class RewardGate { public static int Amount(bool watchedToEnd) { return watchedToEnd; } }\n');
+const result=await repairWithCodex({root,reportDir,scan:{version:'2022.3',adapter:'generic-unity',routing:['Assets/Scripts/RewardGate.cs'],findings:[]},diagnostics:'Assets/Scripts/RewardGate.cs: CS0029 Cannot implicitly convert type bool to int. Amount should return 500 when watchedToEnd is true, otherwise 0. Only fix this file.',config:{},settings:{codexTimeoutMinutes:3},onLine:console.log});
+const tx=await applyPatches(root,result.patches,path.join(reportDir,'history'),{ai:true});
+if(!tx.files.length)throw new Error('真实 Codex 调用没有返回可用修复补丁');
+await fs.writeFile(path.join(root,'Verify.csproj'),'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net9.0</TargetFramework></PropertyGroup></Project>');
+await fs.writeFile(path.join(root,'Program.cs'),'if (RewardGate.Amount(true) != 500 || RewardGate.Amount(false) != 0) throw new System.Exception("reward regression"); System.Console.WriteLine("reward verification passed");');
+const compiled=await runProcess('dotnet',['run','--project',path.join(root,'Verify.csproj')],{cwd:root,timeoutMs:120000});
+if(compiled.code!==0)throw new Error(compiled.output);
+await fs.writeFile(path.join(reportDir,'real-codex-test.json'),JSON.stringify({passed:true,summary:result.summary,changed:tx.files.map(f=>f.path)},null,2));
+console.log('真实 Codex 调用与补丁应用通过');

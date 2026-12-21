@@ -1,0 +1,14 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url),electron=require('electron');
+const dir=path.resolve(`dist/GameWorkbench-${new Date().toISOString().replace(/[:.]/g,'-')}`);
+await fs.cp(path.dirname(electron),dir,{recursive:true});
+await fs.rename(path.join(dir,'electron.exe'),path.join(dir,'GameWorkbench.exe'));
+const app=path.join(dir,'resources/app');await fs.mkdir(app,{recursive:true});
+for(const item of ['lib','desktop','ui','unity','docs','README.md'])await fs.cp(path.resolve(item),path.join(app,item),{recursive:true});
+await fs.writeFile(path.join(app,'package.json'),JSON.stringify({name:'game-workbench',version:'0.1.0',main:'desktop/main.cjs'}));
+const relative=path.relative(process.cwd(),path.join(dir,'GameWorkbench.exe'));
+await fs.writeFile(path.resolve('启动便携版.cmd'),`@echo off\r\nsetlocal\r\ncd /d "%~dp0"\r\nset "GW_DATA_DIR=%~dp0.workbench"\r\nif not exist "%~dp0${relative}" (\r\n  echo GameWorkbench.exe is missing. Please keep the complete dist folder.\r\n  pause\r\n  exit /b 1\r\n)\r\nstart "" "%~dp0${relative}"\r\nif errorlevel 1 (\r\n  echo Failed to launch GameWorkbench.\r\n  pause\r\n  exit /b 1\r\n)\r\n`);
+await fs.writeFile(path.join(dir,'便携版说明.txt'),'双击 GameWorkbench.exe 启动。请保留本文件夹的全部文件。\r\n工作台直接调用本机已配置的 Codex CLI；无需复制密钥。\r\n如希望使用本次 GoClimb 试点数据，请从上级工程目录的“启动便携版.cmd”启动。\r\n');
+console.log(`便携桌面版已生成：${dir}\n启动 GameWorkbench.exe；保留整个目录一起移动。`);
